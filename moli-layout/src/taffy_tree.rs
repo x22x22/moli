@@ -5,13 +5,13 @@ use style::Atom;
 use taffy::{
     AbsoluteAxis, AlignContent, AlignContentKeyword, AlignmentSafety, AutoSizeBehavior,
     AvailableSpace, BlockContext, BlockFormattingContext, BoxSizing, CacheTree, Clear,
-    DetailedGridInfo, Dimension, Display, FlexDirection, FloatDirection, Layout,
-    LayoutBlockContainer, LayoutFlexboxContainer, LayoutGridContainer, LayoutInput, LayoutOutput,
-    LayoutPartialTree, LeafLayoutContext, Line, MaybeMath, MaybeResolve, NodeId, Point,
-    ResolveOrZero, RoundTree, RunMode, Size, SizingMode, SizingPurpose, Style, TraversePartialTree,
-    TraverseTree, compute_block_layout, compute_cached_layout, compute_flexbox_layout,
-    compute_grid_layout, compute_hidden_layout, compute_leaf_layout_with_context,
-    compute_root_layout, round_layout,
+    DetailedGridInfo, Dimension, Display, FlexDirection, FloatDirection, IntrinsicSizeResult,
+    Layout, LayoutBlockContainer, LayoutFlexboxContainer, LayoutGridContainer, LayoutInput,
+    LayoutOutput, LayoutPartialTree, LeafLayoutContext, Line, MaybeMath, MaybeResolve, NodeId,
+    Point, ResolveOrZero, RoundTree, RunMode, Size, SizingMode, SizingPurpose, Style,
+    TraversePartialTree, TraverseTree, compute_block_layout, compute_cached_layout,
+    compute_flexbox_layout, compute_grid_layout, compute_hidden_layout,
+    compute_leaf_layout_with_context, compute_root_layout, round_layout,
 };
 
 use crate::{
@@ -1806,6 +1806,73 @@ where
             }
             self.boxes[id.index()].unrounded_layout = *layout;
         }
+    }
+
+    fn compute_child_size(
+        &mut self,
+        node_id: NodeId,
+        mut inputs: LayoutInput,
+    ) -> IntrinsicSizeResult {
+        let mut depends_on_block_constraints = false;
+        if inputs.sizing_purpose == SizingPurpose::IntrinsicContribution
+            && inputs.sizing_mode == SizingMode::ContentSize
+            && inputs.axis == taffy::RequestedAxis::Horizontal
+            && inputs.known_dimensions.height.is_none()
+            && matches!(
+                inputs.available_space.width,
+                AvailableSpace::MinContent | AvailableSpace::MaxContent
+            )
+        {
+            let style = self.get_core_container_style(node_id);
+            if style.size.width.is_intrinsic()
+                || style.min_size.width.is_intrinsic()
+                || style.max_size.width.is_intrinsic()
+            {
+                let height = style.size.height;
+                let min_height: Dimension = style.min_size.height.into();
+                let max_height: Dimension = style.max_size.height.into();
+                depends_on_block_constraints = height.may_have_percentage_dependence()
+                    || min_height.may_have_percentage_dependence()
+                    || max_height.may_have_percentage_dependence();
+                let resolve_height = |size: Dimension| {
+                    size.maybe_resolve(inputs.parent_size.height, resolve_stylo_calc_value)
+                };
+                if let Some(height) = resolve_height(height) {
+                    // Intrinsic width contributions can depend on children's
+                    // percentage heights in a definite content box.
+                    let basis = inputs
+                        .parent_writing_mode
+                        .to_logical(inputs.parent_size)
+                        .inline_size;
+                    let padding = style
+                        .padding
+                        .resolve_or_zero(basis, resolve_stylo_calc_value);
+                    let border = style
+                        .border
+                        .resolve_or_zero(basis, resolve_stylo_calc_value);
+                    let inset = (padding + border).vertical_axis_sum();
+                    let adjustment = if style.box_sizing == BoxSizing::ContentBox {
+                        inset
+                    } else {
+                        0.0
+                    };
+                    inputs.known_dimensions.height = Some(
+                        (height + adjustment)
+                            .maybe_clamp(
+                                resolve_height(min_height).map(|size| size + adjustment),
+                                resolve_height(max_height).map(|size| size + adjustment),
+                            )
+                            .max(inset),
+                    );
+                    inputs.known_dimensions_are_definite.height = true;
+                }
+            }
+        }
+        let mut result = self
+            .compute_child_layout(node_id, inputs)
+            .into_intrinsic_size_result();
+        result.depends_on_block_constraints |= depends_on_block_constraints;
+        result
     }
 
     fn compute_child_layout(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {

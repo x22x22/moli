@@ -929,6 +929,60 @@ fn grid_container_justify_items_center_shrink_wraps_an_auto_sized_item() {
 }
 
 #[test]
+fn intrinsic_width_counts_replaced_percentage_height_against_the_content_box() {
+    let source = FixtureSource {
+        nodes: vec![
+            FixtureNode::div("root", vec![1]),
+            FixtureNode::div("container", vec![2]),
+            FixtureNode::svg("image", 200.0, 200.0),
+        ],
+    };
+    let mut styles = FixtureStyles::default();
+    styles.0.insert(
+        0,
+        fixed_box(LayoutDisplay::Block, 640.0, 480.0, PaintColor::TRANSPARENT),
+    );
+    styles.0.insert(
+        1,
+        resolved(
+            LayoutDisplay::Block,
+            Style {
+                box_sizing: BoxSizing::ContentBox,
+                size: Size {
+                    width: Dimension::fit_content(),
+                    height: length(80.0),
+                },
+                min_size: Size {
+                    width: Dimension::min_content().into(),
+                    height: Dimension::auto().into(),
+                },
+                padding: Rect::length(10.0),
+                ..Style::default()
+            },
+            GREEN,
+        ),
+    );
+    styles.0.insert(
+        2,
+        resolved(
+            LayoutDisplay::Inline,
+            Style {
+                size: Size {
+                    width: Dimension::auto(),
+                    height: percent(1.0),
+                },
+                ..Style::default()
+            },
+            RED,
+        ),
+    );
+
+    let snapshot = render(&source, &mut styles, PaintViewport::new(640, 480, 1.0));
+    assert_eq!(solid_rect(&snapshot, GREEN).width, 100.0);
+    assert_eq!(solid_rect(&snapshot, RED).width, 80.0);
+}
+
+#[test]
 fn centered_grid_item_with_percent_height_and_auto_block_margin_keeps_intrinsic_inline_size() {
     let mut source = FixtureSource {
         nodes: vec![
