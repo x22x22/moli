@@ -3,11 +3,11 @@ use std::{
     sync::Arc,
 };
 
-use slotmap::{SecondaryMap, SlotMap};
+use slotmap::{DenseSlotMap, SecondaryMap};
 
 use super::{LayoutBox, LayoutBoxId};
 
-type BoxMap<N> = SlotMap<LayoutBoxId, LayoutBox<N>>;
+type BoxMap<N> = DenseSlotMap<LayoutBoxId, LayoutBox<N>>;
 
 /// Pass-local order. Handles never encode these positions.
 #[derive(Clone, Debug, Default)]
